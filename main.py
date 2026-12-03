@@ -1,106 +1,135 @@
-import os,json,urllib.request,urllib.error
-U=os.environ["MAKEFUN_ENV_URL"]
-def post(p,d):
- r=urllib.request.Request(U+p,data=json.dumps(d).encode(),headers={"Content-Type":"application/json"})
- with urllib.request.urlopen(r) as x:return json.load(x)
-def rf(i):
- r,k=divmod(i,4);return r,2*k+(r&1)
-def ix(r,f):
- if r<0 or r>7 or f<0 or f>7 or (r+f)&1:return -1
- return r*4+(f//2)
-NM=[];NB=[];NL=[]
+import os,json,http.client
+_hp=os.environ["MAKEFUN_ENV_URL"].split("://")[1].split(":")
+HN,PT=_hp[0],int(_hp[1])
+NM=[];ST=[];ROT=[]
+def SQ(f,r):
+ return r*4+f//2 if 0<=f<8 and 0<=r<8 and(f+r)%2==0 else -1
 for i in range(32):
- r,f=rf(i);NM.append("abcdefgh"[f]+str(r+1));s=[];l=[]
- for dr,df in((1,1),(1,-1),(-1,1),(-1,-1)):s.append(ix(r+dr,f+df));l.append(ix(r+2*dr,f+2*df))
- NB.append(s);NL.append(l)
-BD={0:(0,1),1:(2,3)}
-def caps(b,i,p,path,out):
- king=p.isupper();foes="wW" if p in "bB" else "bB"
- dirs=range(4) if king else BD[0] if p=="b" else BD[1]
- got=False
- for d in dirs:
-  m=NB[i][d];l=NL[i][d]
-  if l<0 or b[l]!="." or m<0 or b[m] not in foes:continue
-  nb=b[:];nb[i]=".";nb[m]=".";np=p
-  if p=="b" and l>=28:np="B"
-  if p=="w" and l<4:np="W"
-  nb[l]=np;got=True
-  if np!=p:out.append((path+[l],nb))
-  elif not caps(nb,l,np,path+[l],out):out.append((path+[l],nb))
- return got
-def moves(b,side):
- own="bB" if side=="b" else "wW";cap=[]
+ r,f0=i//4,i%4;f=2*f0 if r%2==0 else 2*f0+1
+ NM.append((f,r));ROT.append(SQ(7-f,7-r));e=[]
+ for df,dr in((1,1),(1,-1),(-1,1),(-1,-1)):
+  t=SQ(f+df,r+dr)
+  if t>=0:e.append((t,SQ(f+2*df,r+2*dr),dr))
+ ST.append(e)
+VB={}
+for i,(f,r) in enumerate(NM):
+ a=r*7+(5 if 2<=f<=5 else 0)+(5 if r==0 else 0)+(9 if r==6 else 0)-(4 if f in(0,7) else 0)
+ VB[i]=(100+a,300+int((7-abs(f-3.5)-abs(r-3.5))*3))
+_x=[88172645463325252]
+def _rnd():
+ _x[0]=(_x[0]*2862933555777941757+3037000493)%(1<<64);return _x[0]
+ZK={p:[_rnd() for _ in range(32)]for p in"bBwW"}
+ZK["."]=[0]*32;SK=_rnd()
+def jf(B,s,i,p,P,C,A):
+ for t,l,dr in ST[i]:
+  if l<0 or(p.islower() and(s=='b')!=(dr>0)):continue
+  m=B[t]
+  if m=='.'or m.lower()==s or B[l]!='.':continue
+  B[i]='.';B[t]='.';B[l]=p
+  if p.islower() and l//4==(7 if s=='b' else 0):A.append((tuple(P+[l]),tuple(C+[t])))
+  else:
+   n=len(A);jf(B,s,l,p,P+[l],C+[t],A)
+   if len(A)==n:A.append((tuple(P+[l]),tuple(C+[t])))
+  B[i]=p;B[t]=m;B[l]='.'
+def gen(B,s):
+ A=[];ms=[]
  for i in range(32):
-  if b[i] in own:caps(b,i,b[i],[i],cap)
- if cap:return cap
- out=[]
+  p=B[i]
+  if p=='.'or p.lower()!=s:continue
+  jf(B,s,i,p,[i],[],A)
+  for t,l,dr in ST[i]:
+   if p.islower() and(s=='b')!=(dr>0):continue
+   if B[t]=='.':ms.append(((i,t),()))
+ return(A,True)if A else(ms,False)
+def do(B,mv,H):
+ P,C=mv;p=B[P[0]];u=[]
+ for q in(P[0],)+C:
+  u.append((q,B[q]));H^=ZK[B[q]][q];B[q]='.'
+ e=P[-1];u.append((e,'.'));z=p
+ if p=='b'and e//4==7:z='B'
+ if p=='w'and e//4==0:z='W'
+ B[e]=z;H^=ZK[z][e]
+ return u,H
+def un(B,u,H):
+ for q,old in reversed(u):
+  H^=ZK[B[q]][q];B[q]=old;H^=ZK[old][q]
+ return H
+def ev(B,s):
+ sc=0;mat=0;T=0
+ for i,p in enumerate(B):
+  if p=='.':continue
+  T+=1;k=p.isupper()
+  if p in'bB':sc+=VB[i][k];mat+=(100,300)[k]
+  else:sc-=VB[ROT[i]][k];mat-=(100,300)[k]
+ sc+=mat*(24-T)//48
+ return sc if s=='b' else -sc
+MATE=1000000
+class Abort(Exception):pass
+TT={};ND=[0];BUD=[0]
+def srch(B,s,d,al,be,ply,ncp,pl,H):
+ ND[0]+=1
+ if ND[0]>BUD[0]:raise Abort()
+ if ncp>=40:return 0
+ mv,isc=gen(B,s)
+ if not mv:return -MATE+ply
+ if pl>=400:return 0
+ if d<=0 and not isc:return ev(B,s)
+ o='w' if s=='b' else 'b'
+ ttm=None
+ if d>0:
+  key=H^(SK if s=='w' else 0);ent=TT.get(key)
+  if ent:
+   if ent[0]>=d:
+    if ent[2]==0:return ent[1]
+    if ent[2]==1:al=max(al,ent[1])
+    else:be=min(be,ent[1])
+    if al>=be:return ent[1]
+   ttm=ent[3]
+  mv.sort(key=lambda m:(m==ttm,sum(300 if B[c].isupper() else 100 for c in m[1])),reverse=True)
+ a0=al;best=None
+ for m in mv:
+  u,H2=do(B,m,H)
+  v=-srch(B,o,d-1,-be,-al,ply+1,0 if m[1] else ncp+1,pl+1,H2)
+  H=un(B,u,H)
+  if v>al:al=v;best=m
+  if al>=be:break
+ if d>0:TT[key]=(d,al,0 if a0<al<be else(1 if al>=be else 2),best if best is not None else ttm)
+ return al
+def choose(B,s,ncp,pl):
+ mv,_=gen(B,s)
+ if len(mv)<=1:return mv[0] if mv else None
+ H=0
  for i in range(32):
-  p=b[i]
-  if p not in own:continue
-  dirs=range(4) if p.isupper() else BD[0] if p=="b" else BD[1]
-  for d in dirs:
-   l=NB[i][d]
-   if l>=0 and b[l]==".":
-    nb=b[:];nb[i]=".";np=p
-    if p=="b" and l>=28:np="B"
-    if p=="w" and l<4:np="W"
-    nb[l]=np;out.append(([i,l],nb))
- return out
-PST=[2,6,6,2,4,3,3,5,3,5,7,4,5,7,9,6,6,9,11,8,8,11,13,10,10,13,15,12,14,16,18,14]
-def ev(b,side):
- s=0
- for i,p in enumerate(b):
-  if p==".":continue
-  if p=="b":
-   s+=100+PST[i]+2*sum(1 for d in BD[0] if NB[i][d]>=0 and b[NB[i][d]]==".")
-  elif p=="w":
-   s-=100+PST[31-i]+2*sum(1 for d in BD[1] if NB[i][d]>=0 and b[NB[i][d]]==".")
-  elif p=="B":s+=285+3*sum(1 for d in range(4) if NB[i][d]>=0 and b[NB[i][d]]==".")
-  else:s-=285+3*sum(1 for d in range(4) if NB[i][d]>=0 and b[NB[i][d]]==".")
- return s if side=="b" else -s
-N=[0];TT={}
-def search(b,side,depth,alpha,beta,ply):
- N[0]+=1
- if N[0]>120000:return ev(b,side)
- key=("".join(b),side)
- hit=TT.get(key)
- if hit and hit[0]>=depth:
-  if hit[2]==0:return hit[1]
-  if hit[2]==1:alpha=max(alpha,hit[1])
-  else:beta=min(beta,hit[1])
-  if alpha>=beta:return hit[1]
- ms=moves(b,side)
- if not ms:return -100000+ply
- if depth==0:
-  if abs(rf(ms[0][0][0])[0]-rf(ms[0][0][1])[0])==2:depth=1
-  else:return ev(b,side)
- opp="w" if side=="b" else "b";best=-10**9;fl=1;a0=alpha
- ms.sort(key=lambda m:PST[m[0][-1]] if side=="b" else PST[31-m[0][-1]],reverse=True)
- for path,nb in ms:
-  v=-search(nb,opp,depth-1,-beta,-alpha,ply+1)
-  if v>best:best=v
-  if best>alpha:alpha=best
-  if alpha>=beta:break
- if depth>1:TT[key]=(depth,best,2 if best<=a0 else 1 if best>=beta else 0)
+  if B[i]!='.':H^=ZK[B[i]][i]
+ BUD[0]=14000 if pl<150 else(9000 if pl<260 else 6000)
+ ND[0]=0;best=mv[0];o='w' if s=='b' else 'b'
+ for d in range(1,49):
+  try:
+   a=-10**9;bm=None;mv.sort(key=lambda m:m!=best)
+   for m in mv:
+    u,H2=do(B,m,H)
+    v=-srch(B,o,d-1,-10**9,-a,1,0 if m[1] else ncp+1,pl+1,H2)
+    H=un(B,u,H)
+    if v>a:a=v;bm=m
+   best=bm
+  except Abort:break
  return best
-def choose(pos,legal):
- parts=pos.split();b=list(parts[0]);side=parts[1]
- ms=moves(b,side)
- if not ms:return None
- if len(ms)==1:return "".join(NM[i] for i in ms[0][0])
- opp="w" if side=="b" else "b";N[0]=0;TT.clear();best=None;bv=-10**9
- for path,nb in ms:
-  v=-search(nb,opp,9,-10**9,10**9,1)
-  if v>bv:bv=v;best=path
- s="".join(NM[i] for i in best)
- return s if s in legal else legal[0]
-def main():
- while True:
-  g=post("/game",{})
-  if g.get("status")=="done":return
-  while g.get("status")=="your_move":
-   mv=choose(g["position"],g.get("legal_moves") or [])
-   if mv is None:g=post("/resign",{"game":g["game"]});break
-   try:g=post("/move",{"game":g["game"],"move":mv})
-   except urllib.error.HTTPError:g=post("/game",{})
-main()
+def post(c,p,b):
+ for att in range(2):
+  try:
+   c.request("POST",p,json.dumps(b),{"Content-Type":"application/json"})
+   r=c.getresponse();return json.loads(r.read()),c
+  except Exception:
+   if att:raise
+   c=http.client.HTTPConnection(HN,PT,timeout=60)
+if __name__=='__main__':
+ c=http.client.HTTPConnection(HN,PT,timeout=60)
+ g,c=post(c,'/game',{})
+ while g.get('status')!='done':
+  if g['status']=='your_move':
+   pos=g['position'].split();B=list(pos[0]);s=pos[1]
+   mv=choose(B,s,int(pos[2]),g['plies'])
+   name=''.join('abcdefgh'[NM[i][0]]+str(NM[i][1]+1)for i in mv[0])
+   if name not in g['legal_moves']:name=g['legal_moves'][0]
+   g,c=post(c,'/move',{'game':g['game'],'move':name})
+  else:g,c=post(c,'/game',{})
